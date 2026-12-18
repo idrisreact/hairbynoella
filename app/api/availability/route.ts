@@ -3,7 +3,7 @@ import { availabilitySlots } from "@/lib/schema";
 import { NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { eq, and, gte, lte, or } from "drizzle-orm";
+import { eq, and, gte, lte, lt } from "drizzle-orm";
 import { requireAdminApi } from "@/lib/admin-auth";
 
 const createSlotSchema = z.object({
@@ -18,6 +18,12 @@ const bulkCreateSlotsSchema = z.object({
     interval: z.number().min(15).max(240), // minutes
     daysOfWeek: z.array(z.number().min(0).max(6)), // 0 = Sunday, 6 = Saturday
 });
+
+const rangeBlockSchema = z.object({
+    startDate: z.iso.date(),
+    endDate: z.iso.date(),
+    blockedByAdmin: z.boolean(),
+}).strict().refine(({ startDate, endDate }) => startDate <= endDate);
 
 const toggleBlockSchema = z.object({
     id: z.string(),
@@ -171,6 +177,33 @@ export async function PATCH(req: Request) {
 
     try {
         const body = await req.json();
+        if (body?.startDate !== undefined || body?.endDate !== undefined) {
+            const range = rangeBlockSchema.safeParse(body);
+            if (!range.success) {
+                return NextResponse.json({ error: "Choose a valid start and end date." }, { status: 400 });
+            }
+
+            // Use the same UTC calendar days as the slot list, including the entire last day.
+            const { startDate, endDate, blockedByAdmin } = range.data;
+            const until = new Date(endDate);
+            until.setUTCDate(until.getUTCDate() + 1);
+
+            // Keep reservations intact. If cancelled later, the slot stays blocked.
+            const changed = await db.update(availabilitySlots)
+                .set({ blockedByAdmin })
+                .where(and(
+                    gte(availabilitySlots.startTime, new Date(startDate)),
+                    lt(availabilitySlots.startTime, until),
+                    eq(availabilitySlots.blockedByAdmin, !blockedByAdmin),
+                ))
+                .returning({ booked: availabilitySlots.isBooked });
+
+            return NextResponse.json({
+                count: changed.length,
+                booked: changed.filter(slot => slot.booked).length,
+            });
+        }
+
         const result = toggleBlockSchema.safeParse(body);
 
         if (!result.success) {

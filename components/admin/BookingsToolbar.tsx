@@ -62,7 +62,10 @@ export default function BookingsToolbar({ status, q }: BookingsToolbarProps) {
           return (
             <Link
               key={filter.label}
-              href={buildHref(filter.value, q)}
+              href={buildHref(filter.value, searchValue.trim())}
+              onClick={() => {
+                if (debounceRef.current) clearTimeout(debounceRef.current);
+              }}
               aria-current={isActive ? "page" : undefined}
               className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                 isActive
@@ -94,7 +97,7 @@ export default function BookingsToolbar({ status, q }: BookingsToolbarProps) {
           type="search"
           value={searchValue}
           onChange={(e) => handleChange(e.target.value)}
-          placeholder="Search by name or email..."
+          placeholder="Name, email, phone or ID"
           aria-label="Search bookings"
           className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gold-400 focus:border-transparent"
         />

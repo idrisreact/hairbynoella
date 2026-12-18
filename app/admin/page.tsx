@@ -1,3 +1,5 @@
+import { appointmentTime } from "@/lib/appointment-time";
+import ClientLink from "@/components/admin/ClientLink";
 import { db } from "@/lib/db";
 import { bookings, services, availabilitySlots } from "@/lib/schema";
 import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
@@ -18,13 +20,6 @@ export default async function AdminDashboardPage() {
   const todayStart = startOfDay(now);
   const todayEnd = endOfDay(now);
   const monthStart = startOfMonth(now);
-
-  // Today's bookings count
-  const todayBookingsResult = await db
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(bookings)
-    .where(and(gte(bookings.date, todayStart), lte(bookings.date, todayEnd)));
-  const todayBookings = Number(todayBookingsResult[0]?.count || 0);
 
   // Pending confirmations
   const pendingResult = await db
@@ -56,14 +51,15 @@ export default async function AdminDashboardPage() {
     .select({
       id: bookings.id,
       customerName: bookings.customerName,
-      date: bookings.date,
+      date: appointmentTime,
       status: bookings.status,
       serviceName: services.name,
     })
     .from(bookings)
+    .leftJoin(availabilitySlots, eq(bookings.slotId, availabilitySlots.id))
     .leftJoin(services, eq(bookings.serviceId, services.id))
-    .where(and(gte(bookings.date, todayStart), lte(bookings.date, todayEnd)))
-    .orderBy(bookings.date);
+    .where(sql`${appointmentTime} between ${todayStart.toISOString()} and ${todayEnd.toISOString()}`)
+    .orderBy(appointmentTime);
 
   // Recent bookings (last 5)
   const recentBookings = await db
@@ -71,11 +67,12 @@ export default async function AdminDashboardPage() {
       id: bookings.id,
       customerName: bookings.customerName,
       customerEmail: bookings.customerEmail,
-      date: bookings.date,
+      date: appointmentTime,
       status: bookings.status,
       serviceName: services.name,
     })
     .from(bookings)
+    .leftJoin(availabilitySlots, eq(bookings.slotId, availabilitySlots.id))
     .leftJoin(services, eq(bookings.serviceId, services.id))
     .orderBy(desc(bookings.createdAt))
     .limit(5);
@@ -126,7 +123,7 @@ export default async function AdminDashboardPage() {
   const kpiCards = [
     {
       label: "Today's Bookings",
-      value: todayBookings.toString(),
+      value: todayAppointments.length.toString(),
       icon: Calendar,
       color: "text-blue-600",
       bg: "bg-blue-50",
@@ -330,7 +327,7 @@ export default async function AdminDashboardPage() {
                       {appt.customerName?.[0]?.toUpperCase()}
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-gray-900">{appt.customerName}</p>
+                      <ClientLink booking={appt} />
                       <p className="text-xs text-gray-500">{appt.serviceName}</p>
                     </div>
                   </div>
@@ -375,7 +372,7 @@ export default async function AdminDashboardPage() {
                       {booking.customerName?.[0]?.toUpperCase()}
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-gray-900">{booking.customerName}</p>
+                      <ClientLink booking={booking} />
                       <p className="text-xs text-gray-500">{booking.serviceName}</p>
                     </div>
                   </div>

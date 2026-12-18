@@ -1,3 +1,4 @@
+import { appointmentTime } from "@/lib/appointment-time";
 import { db } from "@/lib/db";
 import { bookings, services, availabilitySlots } from "@/lib/schema";
 import { desc, eq, and, or, ilike, sql, isNull, isNotNull, type SQL } from "drizzle-orm";
@@ -96,20 +97,22 @@ export default async function AdminBookingsPage({
   const { page: pageParam, status, q } = await searchParams;
   const page = Math.max(1, Number(pageParam) || 1);
   const showArchived = status === "archived";
-  const statusFilter = STATUSES.includes(status as (typeof STATUSES)[number])
+  const statusFilter = showArchived || STATUSES.includes(status as (typeof STATUSES)[number])
     ? status
     : undefined;
   const search = q?.trim();
 
   const conditions: (SQL | undefined)[] = [
-    showArchived ? isNotNull(bookings.archivedAt) : isNull(bookings.archivedAt),
+    showArchived ? isNotNull(bookings.archivedAt) : search ? undefined : isNull(bookings.archivedAt),
   ];
-  if (statusFilter) conditions.push(eq(bookings.status, statusFilter));
+  if (statusFilter && !showArchived) conditions.push(eq(bookings.status, statusFilter));
   if (search) {
     conditions.push(
       or(
         ilike(bookings.customerName, `%${search}%`),
-        ilike(bookings.customerEmail, `%${search}%`)
+        ilike(bookings.customerEmail, `%${search}%`),
+        ilike(bookings.customerPhone, `%${search}%`),
+        ilike(bookings.id, `%${search}%`)
       )
     );
   }
@@ -121,7 +124,8 @@ export default async function AdminBookingsPage({
         id: bookings.id,
         customerName: bookings.customerName,
         customerEmail: bookings.customerEmail,
-        date: bookings.date,
+        date: appointmentTime,
+        archivedAt: bookings.archivedAt,
         status: bookings.status,
         serviceName: services.name,
         price: services.price,
@@ -133,9 +137,10 @@ export default async function AdminBookingsPage({
         hairPhotoUrl: bookings.hairPhotoUrl,
       })
       .from(bookings)
+      .leftJoin(availabilitySlots, eq(bookings.slotId, availabilitySlots.id))
       .leftJoin(services, eq(bookings.serviceId, services.id))
       .where(where)
-      .orderBy(desc(bookings.date))
+      .orderBy(desc(appointmentTime), desc(bookings.id))
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE),
     db.select({ count: sql<number>`count(*)` }).from(bookings).where(where),
@@ -155,7 +160,7 @@ export default async function AdminBookingsPage({
   const totalCount = statusCounts.reduce((sum, c) => sum + Number(c.count), 0);
 
   const stats = [
-    { label: "Total", value: totalCount, color: "text-gray-900", bg: "bg-gray-50", border: "border-gray-200" },
+    { label: "Unarchived", value: totalCount, color: "text-gray-900", bg: "bg-gray-50", border: "border-gray-200" },
     { label: "Pending", value: countFor("pending"), color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
     { label: "Confirmed", value: countFor("confirmed"), color: "text-green-700", bg: "bg-green-50", border: "border-green-200" },
     { label: "Cancelled", value: countFor("cancelled"), color: "text-red-700", bg: "bg-red-50", border: "border-red-200" },
@@ -167,6 +172,7 @@ export default async function AdminBookingsPage({
     customerName: b.customerName,
     customerEmail: b.customerEmail,
     date: b.date.toISOString(),
+    archived: Boolean(b.archivedAt),
     status: b.status,
     serviceName: b.serviceName,
     price: b.price,
@@ -264,6 +270,10 @@ export default async function AdminBookingsPage({
 
       {/* Filters + Search */}
       <BookingsToolbar status={statusFilter} q={search} />
+
+      {search && !showArchived && (
+        <p className="text-sm text-gray-600">Search results include archived bookings.</p>
+      )}
 
       {/* Table */}
       <BookingsTable

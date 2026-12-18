@@ -1,5 +1,6 @@
 "use client";
 
+import ClientLink from "@/components/admin/ClientLink";
 import Image from "next/image";
 import { format } from "date-fns";
 import { Calendar } from "lucide-react";
@@ -14,6 +15,7 @@ import {
 
 interface Booking {
   id: string;
+  archived: boolean;
   customerName: string;
   customerEmail: string;
   date: string; // serialized from server
@@ -99,9 +101,8 @@ export default function BookingsTable({ bookings, actionSlots, hasFilters = fals
                         {booking.customerName?.[0]?.toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-sm font-medium text-gray-900">
-                          {booking.customerName}
-                        </p>
+                        <ClientLink booking={booking} />
+                        {booking.archived && <span className="text-xs text-gray-500">Archived</span>}
                         <p className="text-xs text-gray-500">{booking.customerEmail}</p>
                       </div>
                     </div>
@@ -156,9 +157,8 @@ export default function BookingsTable({ bookings, actionSlots, hasFilters = fals
                   {booking.customerName?.[0]?.toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">
-                    {booking.customerName}
-                  </p>
+                  <ClientLink booking={booking} />
+                  {booking.archived && <span className="text-xs text-gray-500">Archived</span>}
                   <p className="text-xs text-gray-500 truncate">
                     {booking.customerEmail}
                   </p>

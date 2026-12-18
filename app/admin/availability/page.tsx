@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { format, addDays } from "date-fns";
+import { format, addDays, addMonths, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import ActionButton, { type ActionResult } from "@/components/admin/ActionButton";
@@ -18,7 +18,11 @@ export default function AdminAvailabilityPage() {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
   const [isLoading, setIsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"single" | "bulk">("single");
+  const [activeTab, setActiveTab] = useState<"single" | "bulk" | "block">("single");
+
+  const [startDate, setStartDate] = useState(selectedDate);
+  const [endDate, setEndDate] = useState(selectedDate);
+  const [rangeResult, setRangeResult] = useState("");
 
   // Single slot form
   const [selectedTime, setSelectedTime] = useState("10:00");
@@ -56,6 +60,24 @@ export default function AdminAvailabilityPage() {
   useEffect(() => {
     fetchSlots();
   }, [selectedDate]);
+
+  const updateRange = async (blockedByAdmin: boolean): Promise<ActionResult> => {
+    const response = await fetch("/api/availability", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDate, endDate, blockedByAdmin }),
+    });
+    if (!response.ok) return { success: false, message: "Could not update these dates." };
+    const { count, booked } = await response.json();
+    if (selectedDate === startDate) await fetchSlots();
+    else setSelectedDate(startDate);
+    const summary = count
+      ? `${blockedByAdmin ? "Blocked" : "Unblocked"} ${count} ${count === 1 ? "slot" : "slots"}.`
+      : "No existing slots needed changing.";
+    const message = booked ? `${summary} Existing appointments kept: ${booked}.` : summary;
+    setRangeResult(`${startDate} – ${endDate} · ${message}`);
+    return { success: true, message };
+  };
 
   const addSingleSlot = async () => {
     setIsLoading(true);
@@ -199,13 +221,13 @@ export default function AdminAvailabilityPage() {
           {/* Tab Selector */}
           <div
             role="group"
-            aria-label="Slot creation mode"
+            aria-label="Availability mode"
             className="bg-white rounded-xl border border-gray-200 shadow-sm p-1.5 flex"
           >
             <button
               onClick={() => setActiveTab("single")}
               aria-pressed={activeTab === "single"}
-              className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
+              className={`flex-1 py-2 px-1 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                 activeTab === "single"
                   ? "bg-gold-500 text-white shadow-sm"
                   : "text-gray-600 hover:bg-gray-50"
@@ -216,13 +238,24 @@ export default function AdminAvailabilityPage() {
             <button
               onClick={() => setActiveTab("bulk")}
               aria-pressed={activeTab === "bulk"}
-              className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
+              className={`flex-1 py-2 px-1 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
                 activeTab === "bulk"
                   ? "bg-gold-500 text-white shadow-sm"
                   : "text-gray-600 hover:bg-gray-50"
               }`}
             >
               Bulk Create
+            </button>
+            <button
+              onClick={() => setActiveTab("block")}
+              aria-pressed={activeTab === "block"}
+              className={`flex-1 py-2 px-1 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 ${
+                activeTab === "block"
+                  ? "bg-gold-500 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Block Dates
             </button>
           </div>
 
@@ -387,6 +420,59 @@ export default function AdminAvailabilityPage() {
                   )}
                 </Button>
               </div>
+            </div>
+          )}
+
+          {activeTab === "block" && (
+            <div className="space-y-4 bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Ban className="w-4 h-4" /> Block dates
+              </h3>
+              <p className="text-sm text-gray-600">
+                This covers all existing slots on both dates and every day between them.
+                Existing appointments stay booked. Slots you create later will be available.
+              </p>
+              <label className="block text-sm font-medium">Start date
+                <input type="date" value={startDate} onChange={e => {
+                  setRangeResult("");
+                  setStartDate(e.target.value);
+                  if (e.target.value > endDate) setEndDate(e.target.value);
+                }} className="mt-1 block w-full min-w-0 rounded-lg border p-2" />
+              </label>
+              <label className="block text-sm font-medium">End date
+                <input type="date" value={endDate} min={startDate}
+                  onChange={e => { setRangeResult(""); setEndDate(e.target.value); }}
+                  className="mt-1 block w-full min-w-0 rounded-lg border p-2" />
+              </label>
+              <button type="button" disabled={!startDate}
+                className="text-sm font-medium text-gold-700 underline disabled:opacity-50"
+                onClick={() => {
+                  setRangeResult("");
+                  const nextQuarter = addMonths(parseISO(startDate), 3);
+                  setEndDate(format(addDays(nextQuarter, -1), "yyyy-MM-dd"));
+                }}>
+                Set three months from start date
+              </button>
+              {rangeResult && <p role="status" className="rounded-lg bg-gray-50 p-3 text-sm">{rangeResult}</p>}
+              {startDate && endDate && startDate <= endDate ? (
+                [true, false].map(block => {
+                  const label = block ? "Block dates" : "Unblock dates";
+                  return (
+                    <ActionButton key={label} aria-label={label} action={() => updateRange(block)}
+                      confirm={{
+                        title: `${label} from ${startDate} through ${endDate}?`,
+                        description: block
+                          ? "Clients won’t be able to book these slots. Existing appointments will stay in place."
+                          : "This opens all unbooked slots in the range, including any you blocked individually.",
+                        actionLabel: label,
+                      }}
+                      className={`w-full rounded-lg py-2 text-sm font-medium disabled:opacity-50 ${block ? "bg-red-700 text-white" : "border text-gray-700"}`}
+                    >{label}</ActionButton>
+                  );
+                })
+              ) : (
+                <p role="alert" className="text-sm text-red-700">Choose a valid date range.</p>
+              )}
             </div>
           )}
 

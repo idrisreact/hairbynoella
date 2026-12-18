@@ -1,3 +1,4 @@
+import ClientLink from "@/components/admin/ClientLink";
 import { db } from "@/lib/db";
 import { bookings, services } from "@/lib/schema";
 import { eq, and, gte, sql } from "drizzle-orm";
@@ -187,9 +188,7 @@ export default async function AdminRevenuePage() {
                           {transaction.customerName?.[0]?.toUpperCase()}
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-gray-900">
-                            {transaction.customerName}
-                          </p>
+                          <ClientLink booking={transaction} />
                           <p className="text-xs text-gray-500">
                             {transaction.customerEmail}
                           </p>
